@@ -4,6 +4,8 @@ set -euo pipefail
 IMAGE_NAME="pcontainer:busybox"
 BUSYBOX_URL="https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox"
 WORK_DIR=".pcontainer-build"
+INSTALL_CA=0
+CA_BUNDLE_URL="https://curl.se/ca/cacert.pem"
 KEEP_WORKDIR=0
 SAVE_DOCKERFILE=0
 SAVED_DOCKERFILE_PATH="Dockerfile"
@@ -21,6 +23,8 @@ Options:
   -i, --image-name <name>      Docker image name (default: pcontainer:busybox)
   -u, --busybox-url <url>      BusyBox binary URL
                                (default: https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox)
+  --install-ca                 Fetch CA bundle and install into rootfs so HTTPS works inside image
+      --ca-bundle-url <url>    URL to fetch CA bundle (default: https://curl.se/ca/cacert.pem)
   -w, --work-dir <path>        Build workspace directory (default: .pcontainer-build)
   -d, --save-dockerfile [path] Save generated Dockerfile (default path: ./Dockerfile)
   -r, --save-rootfs-tar [path] Save generated rootfs.tar (default path: ./rootfs.tar)
@@ -50,6 +54,14 @@ parse_args() {
         ;;
       -u|--busybox-url)
         BUSYBOX_URL="$2"
+        shift 2
+        ;;
+      --install-ca)
+        INSTALL_CA=1
+        shift
+        ;;
+      --ca-bundle-url)
+        CA_BUNDLE_URL="$2"
         shift 2
         ;;
       -w|--work-dir)
@@ -125,6 +137,9 @@ create_rootfs() {
     ln -sf /bin/busybox "$rootfs_dir/$applet_path"
   done < <("$rootfs_dir/bin/busybox" --list-full)
 
+  wget https://github.com/MaxCoGa/pp/releases/download/v0.0.1-alpha/pp -O "$rootfs_dir/bin/pp"
+  chmod 0755 "$rootfs_dir/bin/pp"
+
   cat > "$rootfs_dir/etc/passwd" <<'EOF'
 root:x:0:0:root:/root:/bin/sh
 EOF
@@ -164,6 +179,26 @@ EOF
   docker build -t "$IMAGE_NAME" -f "$dockerfile_path" "$WORK_DIR"
 }
 
+install_ca_bundle() {
+  local rootfs_dir="$1"
+
+  log "Installing CA bundle into rootfs from $CA_BUNDLE_URL"
+
+  mkdir -p "$rootfs_dir/etc/ssl/certs"
+
+  if ! wget -q -O "$rootfs_dir/etc/ssl/certs/ca-certificates.crt.tmp" "$CA_BUNDLE_URL"; then
+    echo "Error downloading CA bundle from $CA_BUNDLE_URL" >&2
+    rm -f "$rootfs_dir/etc/ssl/certs/ca-certificates.crt.tmp"
+    exit 1
+  fi
+
+  mv "$rootfs_dir/etc/ssl/certs/ca-certificates.crt.tmp" "$rootfs_dir/etc/ssl/certs/ca-certificates.crt"
+  chmod 0644 "$rootfs_dir/etc/ssl/certs/ca-certificates.crt"
+
+  # some expect /etc/ssl/cert.pem
+  ln -sf /etc/ssl/certs/ca-certificates.crt "$rootfs_dir/etc/ssl/cert.pem"
+}
+
 main() {
   parse_args "$@"
 
@@ -182,6 +217,9 @@ main() {
   mkdir -p "$WORK_DIR/rootfs"
 
   create_rootfs "$WORK_DIR/rootfs"
+  if [[ "$INSTALL_CA" -eq 1 ]]; then
+    install_ca_bundle "$WORK_DIR/rootfs"
+  fi
   build_image "$WORK_DIR/rootfs"
 
   log "Done. Image available as: $IMAGE_NAME"

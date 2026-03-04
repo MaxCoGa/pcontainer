@@ -1,22 +1,30 @@
 # pcontainer
 
-`pcontainer` is a lightweigth container images from scratch.
+`pcontainer` builds minimal container images from scratch using a BusyBox binary.
 
 ### Requirements
 
 - Docker
 - Bash
 - `tar`
-- `wget`
+- `wget` (required on the host to run the build script)
 
 ### Build
 
+Make the script executable then run it. To enable HTTPS inside the built image (so `wget` works there), use `--install-ca`:
+
 ```bash
 chmod +x scripts/build_busybox_image.sh
-./scripts/build_busybox_image.sh
+./scripts/build_busybox_image.sh --install-ca
 ```
 
-By default, this creates image `pcontainer:busybox`.
+By default this creates the image `pcontainer:busybox`.
+
+You can override the CA bundle source:
+
+```bash
+./scripts/build_busybox_image.sh --install-ca --ca-bundle-url https://curl.se/ca/cacert.pem
+```
 
 ### Run
 
@@ -40,11 +48,4 @@ If you save both files, you can build directly from project root:
 
 ```bash
 docker build -f Dockerfile -t pcontainer:busybox-root .
-```
-
-
-## Use the container
-
-```bash
-docker run --rm -it pcontainer:busybox /bin/sh
 ```
